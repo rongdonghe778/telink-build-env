@@ -23,3 +23,6 @@ dist/
 
 # 本机工程预设（从 profiles.example 复制填写，不提交）
 profiles.local
+
+# 个人远程服务器配置（含 host / 密钥路径）；仓库里用 remote.example.json 作模板
+remote.json

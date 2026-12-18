@@ -18,6 +18,7 @@ from tkinter import ttk, filedialog, messagebox
 
 DISTRO = "Ubuntu-24.04"
 APP_TITLE = "泰凌固件编译工具"
+HAS_WSL = True   # 运行环境是否有 WSL（远程模式下不需要）
 CMD_NO_WIN = 0x08000000 if os.name == "nt" else 0
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -65,6 +66,39 @@ def run_wsl_script(script, args=(), timeout=60):
 
 def run_wsl(args=(), timeout=60):
     return run_wsl_script(SH_WSL, args, timeout)
+
+def remote_mode():
+    """是否远程服务器模式：环境变量 TELINK_REMOTE 优先，其次 %APPDATA%\\TelinkBuild\\mode.txt（=remote）"""
+    ev = os.environ.get("TELINK_REMOTE")
+    if ev == "1":
+        return True
+    if ev == "0":
+        return False
+    try:
+        mf = os.path.join(RECENT_DIR, "mode.txt")
+        if os.path.isfile(mf):
+            return open(mf, "r", encoding="utf-8").read().strip() == "remote"
+    except Exception:
+        pass
+    return False
+
+def builtin_remote_cfg():
+    """内置的远程服务器配置（本机使用）：可通过同目录 remote.json 覆盖"""
+    cfg = {"host": "122.51.230.114", "port": 22, "user": "ubuntu",
+           "key": "~/.ssh/telink_build_ed25519", "home": "/home/ubuntu",
+           "remote_dir": "/home/ubuntu/telink-build/remote",
+           "work": "/home/ubuntu/telink-build/work", "jobs": 3,
+           "jvm": "-Xmx1200m -XX:MaxMetaspaceSize=512m"}
+    for p in (os.path.join(APP_DIR, "remote.json"), os.path.join(RECENT_DIR, "remote.json")):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict) and d.get("host"):
+                cfg.update(d)
+            break
+        except Exception:
+            continue
+    return cfg
 
 def load_recent():
     try:
@@ -273,8 +307,10 @@ class App:
         except Exception:
             pass
 
+        self.remote = remote_mode()
         self._build_home()
         self._build_page()
+        self._update_backend_ui()
         self.load_projects(silent=True)
         self.refresh_home()
         self.show_home()
@@ -288,8 +324,13 @@ class App:
         bar.pack(fill="x")
         tk.Label(bar, text=APP_TITLE, bg=C_DARK, fg="white",
                  font=("Microsoft YaHei UI", 16, "bold")).pack(side="left", padx=18, pady=14)
-        tk.Label(bar, text="Windows IDE 写代码  →  WSL Ubuntu 编译  →  产物自动写回工程",
-                 bg=C_DARK, fg="#9ca3af", font=("Microsoft YaHei UI", 10)).pack(side="left")
+        self.lbl_home_sub = tk.Label(bar, text="Windows IDE 写代码  →  WSL Ubuntu 编译  →  产物自动写回工程",
+                 bg=C_DARK, fg="#9ca3af", font=("Microsoft YaHei UI", 10))
+        self.lbl_home_sub.pack(side="left")
+        self.btn_backend = tk.Button(bar, text="", command=self.toggle_backend, bg="#1e293b", fg="white",
+                                     activebackground="#334155", activeforeground="white", relief="flat", bd=0,
+                                     font=("Microsoft YaHei UI", 9), padx=10, pady=4, cursor="hand2")
+        self.btn_backend.pack(side="right", padx=(0, 14), pady=10)
 
         wrap = tk.Frame(self.page_home, bg=C_BG)
         wrap.pack(fill="both", expand=True, padx=36, pady=(26, 16))
@@ -301,12 +342,21 @@ class App:
         grid.columnconfigure(0, weight=1)
         grid.columnconfigure(1, weight=1)
 
-        cards = [
-            ("📁", "打开工程", "选择预设工程和配置，进入编译页面", self.goto_build_page),
-            ("📂", "自定义工程目录…", "弹出目录选择器（顶部路径栏可直接粘贴路径，自动找 .project）", self.home_choose_custom),
-            ("🔄", "刷新工程列表", "重新读取 PROFILES 里的预设工程", self.home_refresh),
-            ("🧹", "清理 WSL 旧缓存", "删除早期实验目录和 apt 缓存（不影响当前镜像）", self.home_cleanup),
-        ]
+        if remote_mode():
+            cards = [
+                ("📁", "打开工程", "选择预设工程和配置，进入编译页面", self.goto_build_page),
+                ("📂", "自定义工程目录…", "弹出目录选择器（顶部路径栏可直接粘贴路径，自动找 .project）", self.home_choose_custom),
+                ("🔄", "刷新工程列表", "重新读取 PROFILES 里的预设工程", self.home_refresh),
+                ("🌐", "检查远程服务器", "测试 SSH 连接与远端编译环境（远程服务器模式）", self.home_check_remote),
+            ]
+        else:
+            cards = [
+                ("📁", "打开工程", "选择预设工程和配置，进入编译页面", self.goto_build_page),
+                ("📂", "自定义工程目录…", "弹出目录选择器（顶部路径栏可直接粘贴路径，自动找 .project）", self.home_choose_custom),
+                ("🔄", "刷新工程列表", "重新读取 PROFILES 里的预设工程", self.home_refresh),
+                ("🧹", "清理 WSL 旧缓存", "删除早期实验目录和 apt 缓存（不影响当前镜像）", self.home_cleanup),
+            ]
+        self.cards = cards
         for i, (icon, title, sub, cmd) in enumerate(cards):
             self._make_card(grid, i // 2, i % 2, icon, title, sub, cmd)
 
@@ -409,6 +459,49 @@ class App:
         mark = "✔" if r.get("ok") else "✘"
         return "%s %s · %ss" % (mark, t, r.get("elapsed", "?"))
 
+    def _update_backend_ui(self):
+        try:
+            if self.remote:
+                self.lbl_home_sub.config(text="Windows IDE 写代码  →  远程 Linux 服务器编译（SSH）  →  产物自动写回工程")
+                cfg = builtin_remote_cfg()
+                self.btn_backend.config(text="远程服务器 %s@%s  ▾" % (cfg.get("user"), cfg.get("host")))
+            else:
+                self.lbl_home_sub.config(text="Windows IDE 写代码  →  WSL Ubuntu 编译  →  产物自动写回工程")
+                self.btn_backend.config(text="本机 WSL  ▾")
+        except Exception:
+            pass
+
+    def toggle_backend(self):
+        r"""切换 本机 WSL / 远程服务器（持久化到 %APPDATA%\TelinkBuild\mode.txt）"""
+        try:
+            os.makedirs(RECENT_DIR, exist_ok=True)
+            mf = os.path.join(RECENT_DIR, "mode.txt")
+            if self.remote:
+                open(mf, "w").write("wsl")
+                self.remote = False
+            else:
+                open(mf, "w").write("remote")
+                self.remote = True
+            self._update_backend_ui()
+            self.refresh_home()
+            self.load_projects(silent=True)
+            self.lbl_home_status.config(text=("已切换到远程服务器模式" if self.remote else "已切换到本机 WSL 模式"))
+        except Exception as e:
+            messagebox.showwarning(APP_TITLE, "切换失败：%s" % e)
+
+    def home_check_remote(self):
+        if not self.remote:
+            return
+        cfg = builtin_remote_cfg()
+        self.lbl_home_status.config(text="正在检查远程服务器连接…")
+        self.root.update_idletasks()
+        try:
+            import remote as _remote
+            ok = _remote.check(cfg)
+            self.lbl_home_status.config(text="远程服务器正常（已连接）" if ok else "远程服务器检查失败（可看编译日志/命令行）")
+        except Exception as e:
+            self.lbl_home_status.config(text="检查失败：%s" % e)
+
     # 首页按钮动作
     def goto_build_page(self):
         self.show_build()
@@ -460,8 +553,9 @@ class App:
                   font=("Microsoft YaHei UI", 10), padx=12, pady=6, cursor="hand2").pack(side="left", padx=(12, 8), pady=8)
         tk.Label(bar, text=APP_TITLE, bg=C_DARK, fg="white",
                  font=("Microsoft YaHei UI", 14, "bold")).pack(side="left", pady=10)
-        tk.Label(bar, text="  Windows IDE 写代码  →  Linux 编译  →  产物写回工程",
-                 bg=C_DARK, fg="#9ca3af", font=("Microsoft YaHei UI", 9)).pack(side="left")
+        self.lbl_build_sub = tk.Label(bar, text="  Windows IDE 写代码  →  Linux 编译  →  产物写回工程",
+                 bg=C_DARK, fg="#9ca3af", font=("Microsoft YaHei UI", 9))
+        self.lbl_build_sub.pack(side="left")
 
         body = tk.Frame(self.page_build, bg=C_BG)
         body.pack(fill="both", expand=True, padx=12, pady=10)
@@ -568,6 +662,8 @@ class App:
 
     # ------------------------------------------------------------- 数据加载
     def load_projects(self, silent=False):
+        if self.remote:
+            return self._load_projects_remote(silent)
         rc, out, err = run_wsl(["--list"])
         items = []
         if rc == 0:
@@ -619,6 +715,10 @@ class App:
             self.cb_cfg.set("")
             self.lbl_cfg.config(text="未找到 .cproject / 配置（需先恢复 .cproject）")
 
+    def _profile_path(self, alias):
+        p = next((x for x in self.projects if x["alias"] == alias), None)
+        return p["path"] if p else ""
+
     def pick_dir(self):
         base = self.ent_path.get().strip().strip('"')
         if not os.path.isdir(base):
@@ -668,6 +768,72 @@ class App:
             self.ent_path.insert(0, dlg.result)
             self.load_custom()
 
+    def _remote_ssh(self, script, timeout=60):
+        """执行一段远程 shell，返回 (rc, 输出)"""
+        import remote as _remote
+        cfg = builtin_remote_cfg()
+        rc, txt = _remote.run_stream(cfg, script, echo=False)
+        return rc, txt
+
+    def _load_projects_remote(self, silent=False):
+        """远程模式：用本地 profiles.local 的预设 + 通过 SSH 读取远端工程配置（这里直接复用本地工程路径读取）"""
+        items = []
+        prof = os.path.join(APP_DIR, "profiles.local")
+        if os.path.exists(prof):
+            try:
+                txt = open(prof, "r", encoding="utf-8", errors="replace").read()
+                for m in re.finditer(r'"([^"|]+)\|([^"|]+)\|([^"|]+)"', txt):
+                    alias, path, defcfg = m.group(1), m.group(2), m.group(3)
+                    cfgs = []
+                    win = path.replace("\\", "\\")
+                    if os.path.isdir(win):
+                        proj = self._find_project_dir(win)
+                        if proj:
+                            cp = os.path.join(proj, ".cproject")
+                            if os.path.isfile(cp):
+                                try:
+                                    xs = open(cp, "r", encoding="utf-8", errors="replace").read()
+                                    cfgs = sorted(set(re.findall(r'<configuration [^>]*name="([^"]+)"', xs)))
+                                except Exception:
+                                    pass
+                    items.append({"alias": alias, "path": path, "defcfg": defcfg, "cfgs": cfgs})
+            except Exception:
+                pass
+        self.projects = items
+        names = [p["alias"] for p in items]
+        self.cb_proj["values"] = names + ["<自定义路径…>"] if names else ["<自定义路径…>"]
+        if names:
+            if self.cb_proj.get() not in names and self.mode != "custom":
+                self.cb_proj.set(names[0]); self.on_proj_select()
+        else:
+            self.cb_proj.set("<自定义路径…>"); self.cb_cfg.set(""); self.cb_cfg["values"] = []
+            self.lbl_path.config(text="远程模式：没有读到 profiles.local 预设，可用下方“自定义”填工程目录（配置在本地读取）。")
+
+    @staticmethod
+    def _find_project_dir(path):
+        if os.path.isfile(os.path.join(path, ".project")):
+            return path
+        for dp, dn, fn in os.walk(path):
+            dn[:] = [d for d in dn if d not in (".git", ".metadata")]
+            if ".project" in fn:
+                return dp
+            if dp.count(os.sep) - path.count(os.sep) >= 5:
+                dn[:] = []
+        return None
+
+    def _cfgs_local_dir(self, path):
+        proj = self._find_project_dir(path) if os.path.isdir(path) else None
+        if not proj:
+            return []
+        cp = os.path.join(proj, ".cproject")
+        if not os.path.isfile(cp):
+            return []
+        try:
+            xs = open(cp, "r", encoding="utf-8", errors="replace").read()
+            return sorted(set(re.findall(r'<configuration [^>]*name="([^"]+)"', xs)))
+        except Exception:
+            return []
+
     def load_custom(self, prefer_cfg=None):
         path = self.ent_path.get().strip().strip('"')
         if not path:
@@ -676,8 +842,12 @@ class App:
             messagebox.showwarning(APP_TITLE, "目录不存在：\n" + path)
             return
         self.log_line("[加载] " + path)
-        rc, out, err = run_wsl(["--configs-of", path])
-        cfgs = [c.strip() for c in out.splitlines() if c.strip()] if rc == 0 else []
+        if self.remote:
+            cfgs = self._cfgs_local_dir(path)
+            rc = 0
+        else:
+            rc, out, err = run_wsl(["--configs-of", path])
+            cfgs = [c.strip() for c in out.splitlines() if c.strip()] if rc == 0 else []
         self.mode = "custom"
         self.custom_path = path
         self.cb_proj.set("<自定义路径…>")
@@ -754,15 +924,34 @@ class App:
         self.log_line("")
         self.log_line("═" * 76)
         self.log_line(time.strftime("▶ %Y-%m-%d %H:%M:%S") + "  开始编译  |  " + target + "  |  " + cfg)
-        args = ["wsl", "-d", DISTRO, "-u", "root", "-e", "bash", SH_WSL, target, cfg]
-        try:
-            self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                         text=True, encoding="utf-8", errors="replace",
-                                         bufsize=1, creationflags=CMD_NO_WIN)
-        except Exception as e:
-            self.log_line("[错误] 无法启动 wsl：" + str(e), err=True)
-            self.proc = None
-            return
+        if self.remote:
+            local_dir = self.custom_path if self.mode == "custom" else (p["path"] if self.mode != "custom" and p else (self._profile_path(target)))
+            if not local_dir or not os.path.isdir(local_dir):
+                self.log_line("[错误] 找不到本地工程目录：" + str(local_dir), err=True)
+                return
+            self.copyback = os.path.join(local_dir, cfg)
+            args = [sys.executable, "-u", os.path.join(APP_DIR, "remote.py"), cfg, local_dir]
+            if getattr(sys, "frozen", False):
+                args = [sys.executable, "--remote-run", cfg, local_dir]
+            env = dict(os.environ); env["PYTHONIOENCODING"] = "utf-8"
+            try:
+                self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             text=True, encoding="utf-8", errors="replace",
+                                             bufsize=1, creationflags=CMD_NO_WIN, env=env)
+            except Exception as e:
+                self.log_line("[错误] 无法启动远程编译：" + str(e), err=True)
+                self.proc = None
+                return
+        else:
+            args = ["wsl", "-d", DISTRO, "-u", "root", "-e", "bash", SH_WSL, target, cfg]
+            try:
+                self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             text=True, encoding="utf-8", errors="replace",
+                                             bufsize=1, creationflags=CMD_NO_WIN)
+            except Exception as e:
+                self.log_line("[错误] 无法启动 wsl：" + str(e), err=True)
+                self.proc = None
+                return
 
         self.t0 = time.time()
         self.set_busy(True)
@@ -789,7 +978,8 @@ class App:
                     if "localhost 代理配置" in line or "NAT 模式下的 WSL 不支持" in line:
                         continue
                     if "产物目录:" in line:
-                        self.copyback = wsl_to_win(line.split("产物目录:", 1)[1].strip())
+                        val = line.split("产物目录:", 1)[1].strip()
+                        self.copyback = val if self.remote else wsl_to_win(val)
                     low = line.lower()
                     if "编译成功" in line:
                         self.was_ok = True
@@ -882,6 +1072,11 @@ def selftest():
     sys.exit(0 if rc == 0 else 1)
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--remote-run":
+        # 打包后的 exe 自带 remote 模块：--remote-run <配置名> <本地目录>
+        import remote as _remote
+        sys.argv = [sys.argv[0]] + sys.argv[2:]
+        sys.exit(_remote.main())
     if "--check" in sys.argv:
         selftest()
         return

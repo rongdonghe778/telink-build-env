@@ -1,0 +1,11 @@
+{
+  "host": "你的服务器IP或域名",
+  "port": 22,
+  "user": "ubuntu",
+  "key": "~/.ssh/telink_build_ed25519",
+  "home": "/home/ubuntu",
+  "remote_dir": "/home/ubuntu/telink-build/remote",
+  "work": "/home/ubuntu/telink-build/work",
+  "jobs": 3,
+  "jvm": "-Xmx1200m -XX:MaxMetaspaceSize=512m"
+}

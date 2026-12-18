@@ -17,20 +17,33 @@
 #   - 产物(*.bin/*.elf/*.lst/*.map) 拷回 Windows 工程对应 <配置>/ 目录
 #   - 新增常用工程：复制同目录 profiles.example 为 profiles.local 后按
 #     "别名|Windows 路径|默认配置" 填写（profiles.local 已被 .gitignore 忽略）
+#
+# 远程编译服务器模式（新电脑无需 WSL，Windows 侧经 SSH 调用本脚本）：
+#   export TELINK_ALLOW_NONROOT=1
+#   export TELINK_IDE=/home/ubuntu/TelinkIoTStudio
+#   export TELINK_WORK=/home/ubuntu/telink-build/work
+#   export TELINK_JOBS=3                 # 4 核 / 4GB 机器用 3，避免 OOM
+#   export TELINK_ECL_JVM="-Xmx1200m -XX:MaxMetaspaceSize=512m"
+#   export TELINK_REMOTE_ROOT=/home/ubuntu/telink-build/remote
+#   bash build_telink.sh --remote <本地工作目录> <配置名>
+#   （--remote 时第一个参数是服务器本地的工程根目录，而不是 Windows 路径）
 # =============================================================================
 set -uo pipefail
+# 可配置项（环境变量覆盖；远程服务器 / 普通用户 / 自定义目录时用）
+IDE="${TELINK_IDE:-/root/TelinkIoTStudio}"
+WORK="${TELINK_WORK:-/root/work}"
+JOBS="${TELINK_JOBS:-16}"
+BUILDLOG="${TELINK_BUILDLOG:-/tmp/telink_build.log}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo "错误：需要以 root 身份运行（编译环境在 /root/TelinkIoTStudio，工程镜像在 /root/work）。"
+if [ "$(id -u)" -ne 0 ] && [ -z "${TELINK_ALLOW_NONROOT:-}" ]; then
+    echo "错误：需要以 root 身份运行（编译环境在 $IDE，工程镜像在 $WORK）。"
     echo "  GUI 与 build_telink.cmd 会自动使用 -u root；手动运行时请加 -u root，例如："
     echo "    wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh ..."
-    echo "  或把该发行版的默认用户设为 root（见 docs/deploy.md）。"
+    echo "  或把该发行版的默认用户设为 root（见 docs/deploy.md），"
+    echo "  或设置环境变量 TELINK_ALLOW_NONROOT=1 （并把 TELINK_IDE / TELINK_WORK 指到有权限的目录）。"
     exit 1
 fi
-
-IDE=/root/TelinkIoTStudio
-BUILDLOG=/tmp/telink_build.log
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 预设工程列表：默认空，从同目录 profiles.local 加载本机配置（参考 profiles.example）
 PROFILES=()
@@ -41,6 +54,13 @@ if [ -f "$SCRIPT_DIR/profiles.local" ]; then
 fi
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+
+# ---- 远程模式：参数形如 build_telink.sh --remote <工程目录> [配置名] ----
+REMOTE_MODE=0
+if [ "${1:-}" = "--remote" ]; then
+    REMOTE_MODE=1
+    shift
+fi
 
 # 读 Windows 路径对应工程的配置列表（每行一个）
 cfgs_of() {
@@ -181,7 +201,11 @@ fi
 TAG=$(printf '%s' "$TAG" | tr -c 'A-Za-z0-9._-' '_')
 
 # ================================ 定位工程 ================================
-ORIG=$(wslpath -u "$SRC_WIN" 2>/dev/null || printf '%s' "$SRC_WIN")
+if [ "$REMOTE_MODE" -eq 1 ]; then
+    ORIG="$SRC_WIN"
+else
+    ORIG=$(wslpath -u "$SRC_WIN" 2>/dev/null || printf '%s' "$SRC_WIN")
+fi
 ORIG="${ORIG%/}"
 [ -d "$ORIG" ] || { echo "错误：找不到目录 $SRC_WIN"; exit 1; }
 
@@ -213,7 +237,7 @@ if [ -n "${NMAX:-}" ] && [ "$NMAX" -gt 0 ]; then
 fi
 REL="${PROJ#"$SYNC_ROOT"/}"
 [ "$REL" = "$PROJ" ] && REL="."
-DST="/root/work/telink_${TAG}"
+DST="$WORK/telink_${TAG}"
 [ -d "$SYNC_ROOT" ] || { echo "错误：同步根目录不存在 $SYNC_ROOT"; exit 1; }
 
 # ================================ 配置列表 ================================
@@ -562,8 +586,8 @@ MODE="增量"
 
 if [ "$NEED_FULL" -eq 0 ] && [ -f "$OUTDIR/makefile" ]; then
     TC=$(detect_tc)
-    step "2/3 增量编译 (make -j16 all，工具链: ${TC#$IDE/})"
-    ( cd "$OUTDIR" && PATH="$TC:$PATH" make -j16 all > "$BUILDLOG" 2>&1 )
+    step "2/3 增量编译 (make -j$JOBS all，工具链: ${TC#$IDE/})"
+    ( cd "$OUTDIR" && PATH="$TC:$PATH" make -j"$JOBS" all > "$BUILDLOG" 2>&1 )
     RC=$?
     if [ "$RC" -eq 0 ]; then
         BUILD_OK=1
@@ -578,15 +602,22 @@ if [ "$NEED_FULL" -eq 1 ]; then
     [ -n "$PROJNAME" ] || { echo "错误：读不到 .project 里的工程名"; exit 1; }
     [ -f "$PROJ_DST/.cproject" ] || { echo "错误：缺少 .cproject，无法全量重建"; exit 1; }
     step "2/3 全量重建 (Eclipse headless + 重新生成 makefile，首次约 40s~2min)"
-    WS=/root/tl_ws_build_${TAG}
+    WS="${TELINK_WS:-$WORK/ws}_${TAG}"
     rm -rf "$WS"; mkdir -p "$WS"
     # Eclipse 里的 CDT 调用 make 时会用裸命令 riscv32-elf-gcc / tc32-elf-gcc，
     # 转换后的旧版 RDS 工程 makefile 里没有工具链绝对路径 → 必须把工具链目录放进 PATH 再启动 Eclipse
     TC=$(detect_tc)
     echo "构建工具链: ${TC#$IDE/}"
-    PATH="$TC:$PATH" "$IDE/TelinkIoTStudio" -nosplash -data "$WS" \
-        -application org.eclipse.cdt.managedbuilder.core.headlessbuild \
-        -import "$PROJ_DST" -build "$PROJNAME/$CFG" > "$BUILDLOG" 2>&1 &
+    if [ -n "${TELINK_ECL_JVM:-}" ]; then
+        PATH="$TC:$PATH" "$IDE/TelinkIoTStudio" -nosplash -data "$WS" \
+            -application org.eclipse.cdt.managedbuilder.core.headlessbuild \
+            -import "$PROJ_DST" -build "$PROJNAME/$CFG" \
+            -vmargs $TELINK_ECL_JVM > "$BUILDLOG" 2>&1 &
+    else
+        PATH="$TC:$PATH" "$IDE/TelinkIoTStudio" -nosplash -data "$WS" \
+            -application org.eclipse.cdt.managedbuilder.core.headlessbuild \
+            -import "$PROJ_DST" -build "$PROJNAME/$CFG" > "$BUILDLOG" 2>&1 &
+    fi
     EPID=$!
     # 看门狗：CDT 会先输出一次 clean 的 Build Finished，必须等第 2 次才算结束；
     # Eclipse 构建完不自行退出，但 post-build 可能仍在跑 → 等日志停止增长（最多 20s）再结束，避免掐断加头
@@ -674,7 +705,7 @@ else
         echo "      若是首次编译，请先编 bootloader_tx / bootloader_rx，再编应用配置。"
     fi
     echo "完整日志在 WSL: $BUILDLOG"
-    echo "WSL 里的构建目录: $OUTDIR"
+    echo "Linux 里的构建目录: $OUTDIR"
     echo "Windows 工程产物未改动: $COPYBACK"
     exit 1
 fi

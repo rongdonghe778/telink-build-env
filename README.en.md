@@ -86,6 +86,29 @@ toolchains + the `TelinkRDS2IDE` converter; about 5.33 GB after extraction. Othe
 installer `setup/setup_wsl_telink.sh`, whole-machine migration via `wsl --export/--import`) are covered in
 [docs/deploy.en.md](docs/deploy.en.md).
 
+## Remote build (optional: compile without a local WSL setup)
+
+If you do not want to install WSL on every machine, put the build environment on a Linux server. Edit
+code in the Windows IDE as usual; `TelinkBuild.exe` syncs changes to the server over SSH, builds there,
+and pulls `.bin/.elf/.lst/.map` back into the local project folder.
+
+- Server requirements: x86_64 Linux (Ubuntu 24.04 preferred), reachable over SSH, with the Telink Linux
+  build environment installed (the Release bundle or the official installer both work)
+- Suggested settings for 4 GB RAM: `jobs=3`, `jvm=-Xmx1200m -XX:MaxMetaspaceSize=512m` (avoid OOM)
+- Default server layout:
+  - `/home/ubuntu/TelinkIoTStudio` — build environment
+  - `/home/ubuntu/telink-build/remote/run.sh` — entry script (template: `server/remote_runner.sh`)
+  - `/home/ubuntu/telink-build/remote/wd` — remote mirror of the project
+  - `/home/ubuntu/telink-build/work` — build cache
+- Usage: click the backend name in the top-right corner of `TelinkBuild.exe` to switch between
+  "Local WSL" and "Remote server"; project/configuration selection is the same, click Build. The first
+  sync uploads the whole project; later builds only transfer changed files.
+- Settings file: `remote.json` (same folder, gitignored, template `remote.example.json`) with
+  `host / port / user / key / remote_dir / work / jobs / jvm`
+- CLI checks: `python remote.py --check`, `python remote.py <config> <local project dir>`
+- Known limitation: legacy RDS projects whose post-build calls the Windows `bin_ota.exe` are not yet
+  supported for pure-Linux remote builds
+
 ## How it works
 
 1. The GUI/script runs `wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh <project folder> <configuration>`

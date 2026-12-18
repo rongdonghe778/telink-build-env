@@ -78,6 +78,26 @@ wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/你的目录/build_telink.sh "D:\work
 `TelinkRDS2IDE` 转换器，解压后约 5.33 GB。其他方式（官方安装包 `setup/setup_wsl_telink.sh`、整机迁移
 `wsl --export/--import`）见 [docs/deploy.md](docs/deploy.md)。
 
+## 远程编译（可选：没有文件环境的电脑也能编译）
+
+如果不想每台电脑都装 WSL，可以把编译环境放在一台 Linux 服务器上：Windows 侧仍然用 IDE 写代码，
+`TelinkBuild.exe` 通过 SSH 把改动同步到服务器编译，再把 `.bin/.elf/.lst/.map` 拉回本地工程目录。
+
+- 服务器要求：x86_64 Linux（Ubuntu 24.04 最佳）、SSH 可登录、装好 Telink Linux 编译环境
+  （用本仓库 Release 环境包或官方安装包都可）
+- 推荐配置：4 GB 内存用 `jobs=3`、`jvm=-Xmx1200m -XX:MaxMetaspaceSize=512m`，避免 OOM
+- 服务器目录布局（默认）：
+  - `/home/ubuntu/TelinkIoTStudio` —— 编译环境
+  - `/home/ubuntu/telink-build/remote/run.sh` —— 入口脚本（模板见 `server/remote_runner.sh`）
+  - `/home/ubuntu/telink-build/remote/wd` —— 远端镜像目录
+  - `/home/ubuntu/telink-build/work` —— 编译缓存
+- 使用：`TelinkBuild.exe` 右上角点后端名可切换「本机 WSL / 远程服务器」；选远程服务器后，
+  工程/配置选择和本机一致，点开始编译即可（首次同步上传整个工程，之后只传改动）
+- 配置文件：`remote.json`（同目录，已 gitignore，模板 `remote.example.json`），包含
+  `host / port / user / key / remote_dir / work / jobs / jvm`
+- 命令行测试：`python remote.py --check` 检查连接与远端环境；`python remote.py <配置名> <本地工程目录>` 编译
+- 已知限制：旧版 RDS 工程（post-build 调用 Windows 的 `bin_ota.exe`）暂不支持远程纯 Linux 编译
+
 ## 工作原理
 
 1. GUI/脚本执行 `wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh <工程目录> <配置名>`
