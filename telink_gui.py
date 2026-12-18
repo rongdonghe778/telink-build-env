@@ -55,7 +55,7 @@ C_ERR = "#b91c1c"
 C_WARN = "#b45309"
 
 def run_wsl_script(script, args=(), timeout=60):
-    cmd = ["wsl", "-d", DISTRO, "-e", "bash", script] + list(args)
+    cmd = ["wsl", "-d", DISTRO, "-u", "root", "-e", "bash", script] + list(args)
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout, creationflags=CMD_NO_WIN)
@@ -754,7 +754,7 @@ class App:
         self.log_line("")
         self.log_line("═" * 76)
         self.log_line(time.strftime("▶ %Y-%m-%d %H:%M:%S") + "  开始编译  |  " + target + "  |  " + cfg)
-        args = ["wsl", "-d", DISTRO, "-e", "bash", SH_WSL, target, cfg]
+        args = ["wsl", "-d", DISTRO, "-u", "root", "-e", "bash", SH_WSL, target, cfg]
         try:
             self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          text=True, encoding="utf-8", errors="replace",

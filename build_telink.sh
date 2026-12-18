@@ -3,7 +3,7 @@
 # 一键构建：Windows 工程源码 → 同步到 WSL → Linux 编译 → 产物拷回 Windows 工程
 #
 # 用法：
-#   wsl -d Ubuntu-24.04 -e bash /mnt/<盘>/<目录>/build_telink.sh [别名|任意目录路径] [配置名]
+#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/<盘>/<目录>/build_telink.sh [别名|任意目录路径] [配置名]
 #   - 不带参数：进入交互式菜单（选工程 → 选配置）
 #   - 带参数：直接编译（给 .cmd 快捷方式用）
 #       build_telink.sh <别名>                  → 该别名预设的默认配置
@@ -20,6 +20,14 @@
 # =============================================================================
 set -uo pipefail
 
+if [ "$(id -u)" -ne 0 ]; then
+    echo "错误：需要以 root 身份运行（编译环境在 /root/TelinkIoTStudio，工程镜像在 /root/work）。"
+    echo "  GUI 与 build_telink.cmd 会自动使用 -u root；手动运行时请加 -u root，例如："
+    echo "    wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh ..."
+    echo "  或把该发行版的默认用户设为 root（见 docs/deploy.md）。"
+    exit 1
+fi
+
 IDE=/root/TelinkIoTStudio
 BUILDLOG=/tmp/telink_build.log
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +36,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROFILES=()
 if [ -f "$SCRIPT_DIR/profiles.local" ]; then
     # shellcheck disable=SC1091
-    source "$SCRIPT_DIR/profiles.local"
+    # 用 tr 去掉 Windows 编辑可能带入的 CR，避免路径尾部多出 \r
+    source <(tr -d '\r' < "$SCRIPT_DIR/profiles.local")
 fi
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }

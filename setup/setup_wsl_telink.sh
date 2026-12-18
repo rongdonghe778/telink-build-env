@@ -2,7 +2,7 @@
 # =============================================================================
 # 在全新的 WSL Ubuntu 24.04（Ubuntu Base 裸镜像）里搭建 Telink Linux 编译环境
 # 用法（在 Windows PowerShell 中）：
-#   wsl -d Ubuntu-24.04 -e bash /mnt/d/.../setup/setup_wsl_telink.sh [安装包路径.run]
+#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/.../setup/setup_wsl_telink.sh [安装包路径.run]
 # 可选参数：已有 Telink_IoT_Studio_2025.2_Installer.run 的路径；不传则自动下载（约 5.6GB）
 # =============================================================================
 set -uo pipefail
@@ -17,7 +17,7 @@ warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
 step "环境检查"
 . /etc/os-release 2>/dev/null || true
 echo "系统: ${PRETTY_NAME:-unknown}  $(uname -m)"
-[ "$(id -u)" -eq 0 ] || { echo "请以 root 运行（wsl 默认即以 root 登录）"; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "请以 root 运行：在命令里加 -u root（wsl -d Ubuntu-24.04 -u root -e bash ...），或把默认用户设为 root"; exit 1; }
 df -h "$HOME" | tail -1
 
 step "配置 apt 源（阿里云 http）并安装依赖"

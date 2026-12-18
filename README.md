@@ -28,6 +28,7 @@ Windows 下 cygwin/MSYS 工具链编译很慢（实测全量构建 **6.5 分钟 
 | `setup/install_toolchain_bundle.sh` | 新电脑免安装：下载 Release 环境包并解压到 `/root/TelinkIoTStudio` |
 | `setup/setup_wsl_telink.sh` | 新电脑从官方安装包安装 Linux 版 IDE（需下载约 5.6 GB） |
 | `cleanup_wsl.sh` | 清理 WSL 临时工作区与 apt 缓存（`--mirrors` 可清工程镜像） |
+| `docs/deploy.md` | 新电脑部署详细指南：WSL 安装（两条路线）、环境包、验证、故障排查（英文版 `docs/deploy.en.md`） |
 
 ## 快速开始（已按下面方式准备好环境的电脑）
 
@@ -47,65 +48,39 @@ Windows 下 cygwin/MSYS 工具链编译很慢（实测全量构建 **6.5 分钟 
 build_telink.cmd
 
 # 直接编译任意工程目录（第 2 个参数可选，默认自动选配置）
-wsl -d Ubuntu-24.04 -e bash /mnt/d/你的目录/build_telink.sh "D:\work\工程\sdk" _TLKAPP_GENERAL_
+wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/你的目录/build_telink.sh "D:\work\工程\sdk" _TLKAPP_GENERAL_
 ```
 
 ## 新电脑部署
 
-要求：已启用 WSL2，且 WSL 发行版名为 **`Ubuntu-24.04`**（脚本里默认使用这个名字）。
-还需要一个干净的 Ubuntu 24.04 发行版：
+完整步骤（含 WSL 安装教程的两条路线、环境包、验证与故障排查）见 **[docs/deploy.md](docs/deploy.md)**。
+最短路径（假设仓库在 `D:\telink-build-env`，分卷下载到 `D:\dl`）：
 
-```powershell
-# 管理员 PowerShell 启用功能并重启（仅首次）
-Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux,VirtualMachinePlatform -All -NoRestart
-
-# 安装/更新 WSL 运行时后，导入 Ubuntu 24.04 rootfs（默认 root 用户）
-wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 "<ubuntu-base-24.04.x-base-amd64.tar.gz 路径>" --version 2
-```
-
-### 推荐：免安装环境包（不用跑 5.6 GB 安装程序）
-
-1. 拉取仓库并下载 Release 附件（两个分卷放到同一目录）
+1. 安装 WSL2 + 名为 `Ubuntu-24.04` 的发行版：普通电脑执行 `wsl --install -d Ubuntu-24.04` 并按提示重启；
+   商店被拦截（如 `已禁止(403)`）时走 [文档路线 B](docs/deploy.md)（启用功能并重启 → 装 WSL 运行时 MSI → 导入 Ubuntu rootfs）。
+   另外把发行版默认用户设为 root（文档 A4 节），或手动命令都加 `-u root`（GUI 与 `build_telink.cmd` 已自带）。
+2. 获取仓库并下载 Release 两个分卷（各约 1.03 GiB）：
 
    ```powershell
    git clone https://github.com/rongdonghe778/telink-build-env
    gh release download v2025.2 -R rongdonghe778/telink-build-env -D D:\dl
    ```
 
-   也可以在浏览器打开仓库的 Releases 页面手动下载两个 `part-*` 文件。
-
-2. 在 WSL 中执行（自动装 `make`/`rsync`/32 位运行库，合并分卷解压到 `/root/TelinkIoTStudio` 并自检）
+3. 在 WSL 里安装环境包（自动装依赖、合并分卷解压到 `/root/TelinkIoTStudio` 并自检）：
 
    ```powershell
-   wsl -d Ubuntu-24.04 -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
+   wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
    ```
 
-3. 打开 `TelinkBuild.exe` 使用。
+4. 双击 `TelinkBuild.exe` 开始编译。
 
-Release 包内容：Eclipse 2025.2 + JRE + tc32（GCC 4.5）+ RDS V3.2.3 / V5.1.2 / V5.3.x 全套交叉工具链 +
-`TelinkRDS2IDE` 转换器，解压后约 5.33 GB。
-
-### 备选：从官方安装包安装
-
-```powershell
-wsl -d Ubuntu-24.04 -e bash /mnt/d/telink-build-env/setup/setup_wsl_telink.sh
-```
-
-脚本会下载并非交互安装官方 `Telink_IoT_Studio_2025.2_Installer.run`（约 5.6 GB）。
-
-### 备选：整机迁移（连 WSL 系统一起搬）
-
-```powershell
-# 旧电脑
-wsl --shutdown
-wsl --export Ubuntu-24.04 D:\Ubuntu-24.04.tar
-# 新电脑
-wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 D:\Ubuntu-24.04.tar --version 2
-```
+环境包内容：Eclipse 2025.2 + JRE + tc32（GCC 4.5）+ RDS V3.2.3 / V5.1.2 / V5.3.x 全套交叉工具链 +
+`TelinkRDS2IDE` 转换器，解压后约 5.33 GB。其他方式（官方安装包 `setup/setup_wsl_telink.sh`、整机迁移
+`wsl --export/--import`）见 [docs/deploy.md](docs/deploy.md)。
 
 ## 工作原理
 
-1. GUI/脚本执行 `wsl -d Ubuntu-24.04 -e bash build_telink.sh <工程目录> <配置名>`
+1. GUI/脚本执行 `wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh <工程目录> <配置名>`
 2. `rsync` 把源码同步到 WSL 内部 `/root/work/telink_<别名或哈希>/`（排除各配置构建目录和 `.o/.d`）
 3. 只改 `.c/.h` → `make -j16 all` 增量；新增/删除源文件或改 `.cproject`/`.project` → Eclipse headless 全量重建
 4. 编译后校验 post-build 产物，通过后把 `.bin / .elf / .lst / .map` 写回 Windows 工程的 `<配置>/`
@@ -125,4 +100,4 @@ wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 D:\Ubuntu-24.04.tar --version 2
 - **编译大概多快？** 增量通常几秒；全量（Eclipse headless 重建 makefile）约 20 秒～2 分钟，取决于工程大小。
 - **路径不在 D 盘可以吗？** 可以，WSL 自动把各盘挂载为 `/mnt/c`、`/mnt/d`、`/mnt/e`…，GUI 会自动换算。
 - **需要 USB 直通吗？** 不需要，编译在 WSL 内完成，烧录仍在 Windows 下用 BDT。
-- **清理空间**：`wsl -d Ubuntu-24.04 -e bash /mnt/d/.../cleanup_wsl.sh`（加 `--mirrors` 连工程镜像一起清）；`wsl --shutdown` 可释放 WSL 占用的内存。
+- **清理空间**：`wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/.../cleanup_wsl.sh`（加 `--mirrors` 连工程镜像一起清）；`wsl --shutdown` 可释放 WSL 占用的内存。

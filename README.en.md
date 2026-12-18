@@ -30,6 +30,7 @@ Building with the Windows cygwin/MSYS toolchain is slow (measured on a real proj
 | `setup/install_toolchain_bundle.sh` | New machine, no installer: downloads/extracts the Release environment bundle to `/root/TelinkIoTStudio` |
 | `setup/setup_wsl_telink.sh` | New machine, alternative: install the Linux IDE from the official installer (~5.6 GB download) |
 | `cleanup_wsl.sh` | Clean WSL temporary workspaces and apt cache (`--mirrors` also removes project mirrors) |
+| `docs/deploy.md` / `docs/deploy.en.md` | Detailed new-computer deployment guide: WSL setup (two routes), environment bundle, verification, troubleshooting |
 
 ## Quick start (on a machine already set up as described below)
 
@@ -50,66 +51,44 @@ Command line:
 build_telink.cmd
 
 # Build any project folder directly (2nd argument optional; a default configuration is picked automatically)
-wsl -d Ubuntu-24.04 -e bash /mnt/d/your-folder/build_telink.sh "D:\work\project\sdk" _TLKAPP_GENERAL_
+wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/your-folder/build_telink.sh "D:\work\project\sdk" _TLKAPP_GENERAL_
 ```
 
 ## Setting up a new computer
 
-Requirements: WSL2 enabled, and a WSL distribution named **`Ubuntu-24.04`** (the scripts use this name by default).
-You also need a clean Ubuntu 24.04 distribution:
+See **[docs/deploy.en.md](docs/deploy.en.md)** for the complete guide (both WSL installation routes,
+environment bundle, verification and troubleshooting). Shortest path (assuming the repo is at
+`D:\telink-build-env` and the bundle parts were downloaded to `D:\dl`):
 
-```powershell
-# In an elevated PowerShell: enable the features and reboot (first time only)
-Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux,VirtualMachinePlatform -All -NoRestart
-
-# After installing/updating the WSL runtime, import the Ubuntu 24.04 rootfs (logs in as root by default)
-wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 "<path to ubuntu-base-24.04.x-base-amd64.tar.gz>" --version 2
-```
-
-### Recommended: pre-built environment bundle (no need to run the 5.6 GB installer)
-
-1. Clone the repository and download the Release assets (both parts into the same folder)
+1. Install WSL2 with a distro named `Ubuntu-24.04`: on a normal PC run `wsl --install -d Ubuntu-24.04` and
+   reboot when prompted; if the Store is blocked (e.g. `403 forbidden`), follow Route B in the guide
+   (enable features + reboot → install the WSL runtime MSI → import the Ubuntu rootfs). Also make root the
+   default user (section A4 of the guide), or add `-u root` to manual commands (the GUI and
+   `build_telink.cmd` already pass it).
+2. Get the repository and download the two Release parts (~1.03 GiB each):
 
    ```powershell
    git clone https://github.com/rongdonghe778/telink-build-env
    gh release download v2025.2 -R rongdonghe778/telink-build-env -D D:\dl
    ```
 
-   You can also open the repository's Releases page in a browser and download the two `part-*` files manually.
-
-2. Run the installer script inside WSL (installs `make`/`rsync`/32-bit runtime libraries, joins the parts,
-   extracts to `/root/TelinkIoTStudio` and runs self-checks)
+3. Install the environment bundle inside WSL (installs dependencies, joins the parts, extracts to
+   `/root/TelinkIoTStudio` and runs self-checks):
 
    ```powershell
-   wsl -d Ubuntu-24.04 -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
+   wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
    ```
 
-3. Launch `TelinkBuild.exe` and start building.
+4. Double-click `TelinkBuild.exe` and start building.
 
-Release bundle contents: Eclipse 2025.2 + JRE + tc32 (GCC 4.5) + RDS V3.2.3 / V5.1.2 / V5.3.x full cross
-toolchains + `TelinkRDS2IDE` converter; about 5.33 GB after extraction.
-
-### Alternative: install from the official installer
-
-```powershell
-wsl -d Ubuntu-24.04 -e bash /mnt/d/telink-build-env/setup/setup_wsl_telink.sh
-```
-
-The script downloads and non-interactively installs the official `Telink_IoT_Studio_2025.2_Installer.run` (~5.6 GB).
-
-### Alternative: migrate the whole machine (move the WSL distro)
-
-```powershell
-# Old computer
-wsl --shutdown
-wsl --export Ubuntu-24.04 D:\Ubuntu-24.04.tar
-# New computer
-wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 D:\Ubuntu-24.04.tar --version 2
-```
+The bundle contains Eclipse 2025.2 + JRE + tc32 (GCC 4.5) + RDS V3.2.3 / V5.1.2 / V5.3.x full cross
+toolchains + the `TelinkRDS2IDE` converter; about 5.33 GB after extraction. Other methods (official
+installer `setup/setup_wsl_telink.sh`, whole-machine migration via `wsl --export/--import`) are covered in
+[docs/deploy.en.md](docs/deploy.en.md).
 
 ## How it works
 
-1. The GUI/script runs `wsl -d Ubuntu-24.04 -e bash build_telink.sh <project folder> <configuration>`
+1. The GUI/script runs `wsl -d Ubuntu-24.04 -u root -e bash build_telink.sh <project folder> <configuration>`
 2. `rsync` mirrors the sources into the WSL filesystem at `/root/work/telink_<alias-or-hash>/` (excluding configuration output folders and `.o/.d` files)
 3. Only `.c/.h` changed → incremental `make -j16 all`; source files added/removed or `.cproject`/`.project` changed → Eclipse headless full rebuild
 4. After the build, post-build outputs are verified and then `.bin / .elf / .lst / .map` are copied back to `<configuration>/` in the Windows project
@@ -129,4 +108,4 @@ wsl --import Ubuntu-24.04 D:\WSL\Ubuntu-24.04 D:\Ubuntu-24.04.tar --version 2
 - **How fast is a build?** Incremental builds usually take a few seconds; a full build (Eclipse headless regenerating makefiles) takes about 20 seconds to 2 minutes depending on project size.
 - **Does my project have to be on drive D:?** No. WSL mounts every drive as `/mnt/c`, `/mnt/d`, `/mnt/e`, … and the GUI converts paths automatically.
 - **Do I need USB passthrough?** No. Building happens inside WSL; flashing is still done on Windows with BDT.
-- **Freeing disk space**: `wsl -d Ubuntu-24.04 -e bash /mnt/d/.../cleanup_wsl.sh` (add `--mirrors` to also remove project mirrors); `wsl --shutdown` releases the memory held by WSL.
+- **Freeing disk space**: `wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/.../cleanup_wsl.sh` (add `--mirrors` to also remove project mirrors); `wsl --shutdown` releases the memory held by WSL.

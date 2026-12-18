@@ -5,9 +5,9 @@
 #   并补齐 apt 依赖（make/rsync/32 位运行库等）
 #
 # 用法（在 Windows PowerShell）：
-#   wsl -d Ubuntu-24.04 -e bash /mnt/d/.../setup/install_toolchain_bundle.sh <压缩包或所在目录>
+#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/.../setup/install_toolchain_bundle.sh <压缩包或所在目录>
 # 例：
-#   wsl -d Ubuntu-24.04 -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
+#   wsl -d Ubuntu-24.04 -u root -e bash /mnt/d/telink-build-env/setup/install_toolchain_bundle.sh /mnt/d/dl
 #   目录 /mnt/d/dl 放单文件 .tar.gz 或多个 .part-* 分卷均可
 # =============================================================================
 set -uo pipefail
@@ -19,7 +19,7 @@ NAME="TelinkIoTStudio-2025.2-linux-x64.tar.gz"
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
 
-[ "$(id -u)" -eq 0 ] || { echo "请以 root 运行（wsl 默认 root）"; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "请以 root 运行：在命令里加 -u root（wsl -d Ubuntu-24.04 -u root -e bash ...），或把默认用户设为 root"; exit 1; }
 
 step "安装系统依赖（make / rsync / 32 位运行库 / 可选 GTK）"
 if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
