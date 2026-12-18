@@ -1,0 +1,25 @@
+# 大文件 / 本地环境（不进仓库）
+release_assets/
+downloads/
+Telink_IoT_Studio_*.run
+TelinkIoTStudio_V2025.2/
+telink_v323_rds_official_windows/
+telink_v323_rds_official_windows.zip
+telink_riscv_linux_toolchain/
+telink_riscv_linux_toolchain.zip
+*.msi
+*.tar.gz
+*.zip
+
+# 本地工具数据
+.workbuddy/
+
+# Python
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+
+# 本机工程预设（从 profiles.example 复制填写，不提交）
+profiles.local

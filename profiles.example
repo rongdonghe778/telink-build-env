@@ -1,0 +1,12 @@
+# 本机常用工程预设（复制本文件为 profiles.local 后修改；profiles.local 不会被提交）
+#
+# 每行格式： "别名|Windows 下的工程目录或 SDK 目录|默认配置名"
+#   - 目录可以是 SDK 根目录、工程目录，或包含 .project 的任意上级目录（脚本会自动查找）
+#   - 默认配置名可留空 ""（脚本会优先选 _TLKAPP_GENERAL_ / recording_card，否则第一个配置）
+#   - 别名用于命令行参数与 build_<别名>.cmd 快捷脚本
+#
+# 示例（按需取消注释并改成自己的路径）：
+PROFILES=(
+    # "demo|D:\\work\\telink_sdk\\sdk|_TLKAPP_GENERAL_"
+    # "mic_tx|D:\\work\\tl752x_sdk|talmll_2t1r_uni_tx"
+)
